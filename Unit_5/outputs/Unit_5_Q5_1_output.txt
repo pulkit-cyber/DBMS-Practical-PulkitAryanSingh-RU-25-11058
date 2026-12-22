@@ -1,0 +1,388 @@
+-- =====================================================================
+-- Name         : Pulkit Aryan Singh
+-- Roll Number  : RU-25-11058
+-- Unit Number  : 5
+-- Question No. : 5.1
+-- Practical    : PL/pgSQL Stored Procedure & Function Toolkit
+-- Platform     : PostgreSQL 16
+-- =====================================================================
+-- Payroll database in the schema "payroll". Safe to re-run.
+SET client_min_messages = warning;
+SET
+DROP SCHEMA IF EXISTS payroll CASCADE;
+DROP SCHEMA
+CREATE SCHEMA payroll;
+CREATE SCHEMA
+SET search_path TO payroll;
+SET
+SET client_min_messages = notice;
+SET
+-- =====================================================================
+-- PART 1: Tables and sample data
+-- =====================================================================
+CREATE TABLE employee (
+    emp_id       VARCHAR(5)    PRIMARY KEY,
+    emp_name     VARCHAR(80)   NOT NULL,
+    department   VARCHAR(40)   NOT NULL,
+    designation  VARCHAR(40)   NOT NULL,
+    basic_pay    NUMERIC(10,2) NOT NULL CHECK (basic_pay > 0),
+    loan_emi     NUMERIC(10,2) NOT NULL DEFAULT 0 CHECK (loan_emi >= 0),
+    status       VARCHAR(10)   NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive'))
+);
+CREATE TABLE
+CREATE TABLE salary_transaction (
+    txn_id        INT           GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    emp_id        VARCHAR(5)    NOT NULL REFERENCES employee(emp_id),
+    pay_month     DATE          NOT NULL CHECK (EXTRACT(DAY FROM pay_month) = 1),   -- first day of month
+    basic_pay     NUMERIC(10,2) NOT NULL,
+    allowances    NUMERIC(10,2) NOT NULL,
+    deductions    NUMERIC(10,2) NOT NULL,
+    net_salary    NUMERIC(10,2) NOT NULL,
+    processed_on  TIMESTAMP     NOT NULL DEFAULT now(),
+    UNIQUE (emp_id, pay_month)                      -- one salary per employee per month
+);
+CREATE TABLE
+INSERT INTO employee VALUES
+ ('E001', 'Aarav Sharma', 'Engineering', 'Senior Engineer', 85000,     0, 'Active'),
+ ('E002', 'Diya Patel',   'Engineering', 'Engineer',        60000,  5000, 'Active'),
+ ('E003', 'Kabir Singh',  'Engineering', 'Junior Engineer', 35000,     0, 'Active'),
+ ('E004', 'Rohan Mehta',  'Engineering', 'Engineer',        45000, 90000, 'Active'),   -- loan EMI is too high
+ ('E009', 'Neha Kapoor',  'Engineering', 'Engineer',        50000,     0, 'Inactive'), -- left the company
+ ('E005', 'Ananya Iyer',  'HR',          'Manager',         70000,     0, 'Active'),
+ ('E006', 'Ishita Roy',   'HR',          'Executive',       30000,  2000, 'Active'),
+ ('E007', 'Vikram Nair',  'Sales',       'Manager',         65000,     0, 'Active'),
+ ('E008', 'Meera Joshi',  'Sales',       'Executive',       28000,     0, 'Active');
+INSERT 0 9
+SELECT * FROM employee ORDER BY emp_id;
+ emp_id |   emp_name   | department  |   designation   | basic_pay | loan_emi |  status  
+--------+--------------+-------------+-----------------+-----------+----------+----------
+ E001   | Aarav Sharma | Engineering | Senior Engineer |  85000.00 |     0.00 | Active
+ E002   | Diya Patel   | Engineering | Engineer        |  60000.00 |  5000.00 | Active
+ E003   | Kabir Singh  | Engineering | Junior Engineer |  35000.00 |     0.00 | Active
+ E004   | Rohan Mehta  | Engineering | Engineer        |  45000.00 | 90000.00 | Active
+ E005   | Ananya Iyer  | HR          | Manager         |  70000.00 |     0.00 | Active
+ E006   | Ishita Roy   | HR          | Executive       |  30000.00 |  2000.00 | Active
+ E007   | Vikram Nair  | Sales       | Manager         |  65000.00 |     0.00 | Active
+ E008   | Meera Joshi  | Sales       | Executive       |  28000.00 |     0.00 | Active
+ E009   | Neha Kapoor  | Engineering | Engineer        |  50000.00 |     0.00 | Inactive
+(9 rows)
+
+-- =====================================================================
+-- PART 2: Stored functions
+--   allowances = 20% HRA + 10% DA + 1500 transport
+--   deductions = 12% PF + 200 professional tax + income tax slab + loan EMI
+--                (income tax: 10% of basic above 80000, 5% above 50000, else 0)
+--   net salary = basic + allowances - deductions
+-- =====================================================================
+CREATE FUNCTION calc_allowances(p_basic NUMERIC) RETURNS NUMERIC AS $$
+BEGIN
+    IF p_basic IS NULL OR p_basic <= 0 THEN
+        RAISE EXCEPTION 'Basic pay must be a positive number (got %)', p_basic
+              USING ERRCODE = '22023';
+    END IF;
+    RETURN ROUND(p_basic * 0.20 + p_basic * 0.10 + 1500, 2);
+END $$ LANGUAGE plpgsql IMMUTABLE;
+CREATE FUNCTION
+-- p_loan_emi has a DEFAULT, so it may be left out when calling
+CREATE FUNCTION calc_deductions(p_basic NUMERIC, p_loan_emi NUMERIC DEFAULT 0) RETURNS NUMERIC AS $$
+DECLARE
+    v_pf        NUMERIC;
+    v_tax       NUMERIC;
+    c_prof_tax  CONSTANT NUMERIC := 200;
+BEGIN
+    IF p_basic IS NULL OR p_basic <= 0 OR p_loan_emi IS NULL OR p_loan_emi < 0 THEN
+        RAISE EXCEPTION 'Invalid input: basic pay % and loan EMI % must be non-negative numbers',
+              p_basic, p_loan_emi USING ERRCODE = '22023';
+    END IF;
+
+    v_pf := p_basic * 0.12;
+    IF p_basic > 80000 THEN
+        v_tax := p_basic * 0.10;
+    ELSIF p_basic > 50000 THEN
+        v_tax := p_basic * 0.05;
+    ELSE
+        v_tax := 0;
+    END IF;
+    RETURN ROUND(v_pf + v_tax + c_prof_tax + p_loan_emi, 2);
+END $$ LANGUAGE plpgsql IMMUTABLE;
+CREATE FUNCTION
+CREATE FUNCTION calc_net_salary(p_basic NUMERIC, p_allowances NUMERIC, p_deductions NUMERIC)
+RETURNS NUMERIC AS $$
+DECLARE
+    v_gross NUMERIC;
+BEGIN
+    IF p_basic IS NULL OR p_allowances IS NULL OR p_deductions IS NULL THEN
+        RAISE EXCEPTION 'Basic pay, allowances and deductions are all required'
+              USING ERRCODE = '22004';
+    END IF;
+    IF p_basic < 0 OR p_allowances < 0 OR p_deductions < 0 THEN
+        RAISE EXCEPTION 'Negative amounts are not allowed' USING ERRCODE = '22023';
+    END IF;
+    v_gross := p_basic + p_allowances;
+    IF p_deductions > v_gross THEN
+        RAISE EXCEPTION 'Deductions (%) are more than the gross salary (%)', p_deductions, v_gross
+              USING ERRCODE = '23514';
+    END IF;
+    RETURN ROUND(v_gross - p_deductions, 2);
+END $$ LANGUAGE plpgsql IMMUTABLE;
+CREATE FUNCTION
+-- =====================================================================
+-- PART 3: Testing the functions (parameter passing)
+-- =====================================================================
+-- Positional parameters, valid input
+SELECT calc_allowances(50000) AS allowances,
+       calc_deductions(50000) AS deductions,                        -- loan EMI left at its default 0
+       calc_net_salary(50000, calc_allowances(50000), calc_deductions(50000)) AS net_salary;
+ allowances | deductions | net_salary 
+------------+------------+------------
+   16500.00 |    6200.00 |   60300.00
+(1 row)
+
+-- Named parameters, in any order, using the default for p_loan_emi and then overriding it
+SELECT calc_deductions(p_basic => 50000)                     AS without_loan,
+       calc_deductions(p_loan_emi => 5000, p_basic => 50000) AS with_5000_loan;
+ without_loan | with_5000_loan 
+--------------+----------------
+      6200.00 |       11200.00
+(1 row)
+
+-- Invalid inputs: each of these raises an error
+SELECT calc_allowances(-100);
+psql:Unit_5/Unit_5_Q5_1.sql:127: ERROR:  Basic pay must be a positive number (got -100)
+CONTEXT:  PL/pgSQL function calc_allowances(numeric) line 4 at RAISE
+SELECT calc_deductions(40000, -1);
+psql:Unit_5/Unit_5_Q5_1.sql:128: ERROR:  Invalid input: basic pay 40000 and loan EMI -1 must be non-negative numbers
+CONTEXT:  PL/pgSQL function calc_deductions(numeric,numeric) line 8 at RAISE
+SELECT calc_net_salary(NULL, 1000, 100);
+psql:Unit_5/Unit_5_Q5_1.sql:129: ERROR:  Basic pay, allowances and deductions are all required
+CONTEXT:  PL/pgSQL function calc_net_salary(numeric,numeric,numeric) line 6 at RAISE
+SELECT calc_net_salary(10000, 5000, 20000);
+psql:Unit_5/Unit_5_Q5_1.sql:130: ERROR:  Deductions (20000) are more than the gross salary (15000)
+CONTEXT:  PL/pgSQL function calc_net_salary(numeric,numeric,numeric) line 14 at RAISE
+-- The same errors can be caught inside PL/pgSQL (exception handling)
+DO $$
+DECLARE
+    v_result NUMERIC;
+BEGIN
+    BEGIN
+        v_result := calc_net_salary(10000, 5000, 20000);
+    EXCEPTION
+        WHEN check_violation THEN
+            RAISE NOTICE 'Caught check_violation: %', SQLERRM;
+        WHEN invalid_parameter_value THEN
+            RAISE NOTICE 'Caught invalid_parameter_value: %', SQLERRM;
+    END;
+    BEGIN
+        v_result := calc_net_salary(NULL, 1, 1);
+    EXCEPTION
+        WHEN null_value_not_allowed THEN
+            RAISE NOTICE 'Caught null_value_not_allowed: %', SQLERRM;
+    END;
+END $$;
+psql:Unit_5/Unit_5_Q5_1.sql:151: NOTICE:  Caught check_violation: Deductions (20000) are more than the gross salary (15000)
+psql:Unit_5/Unit_5_Q5_1.sql:151: NOTICE:  Caught null_value_not_allowed: Basic pay, allowances and deductions are all required
+DO
+-- =====================================================================
+-- PART 4: Stored procedure with variables, IF/ELSE, a cursor and a loop
+-- Parameters: p_department and p_month are IN, the two counters are INOUT
+-- (they come back to the caller).
+-- =====================================================================
+CREATE PROCEDURE process_monthly_payroll(
+    IN    p_department TEXT,
+    IN    p_month      DATE,
+    INOUT p_processed  INT DEFAULT 0,
+    INOUT p_skipped    INT DEFAULT 0)
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_month   DATE;
+    -- an explicit cursor with a parameter
+    emp_cur CURSOR (c_dept TEXT) FOR
+        SELECT emp_id, emp_name, basic_pay, loan_emi
+        FROM employee
+        WHERE department = c_dept AND status = 'Active'
+        ORDER BY emp_id;
+    rec        RECORD;
+    v_allow    NUMERIC;
+    v_deduct   NUMERIC;
+    v_net      NUMERIC;
+BEGIN
+    -- input validation
+    IF p_department IS NULL OR p_month IS NULL THEN
+        RAISE EXCEPTION 'Department and month are both required';
+    END IF;
+
+    v_month := date_trunc('month', p_month)::DATE;       -- any date in the month is accepted
+    IF v_month > date_trunc('month', CURRENT_DATE)::DATE THEN
+        RAISE EXCEPTION 'Cannot process payroll for a future month (%)', to_char(v_month, 'Mon YYYY');
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM employee WHERE department = p_department AND status = 'Active') THEN
+        RAISE EXCEPTION 'No active employees found in department "%"', p_department;
+    END IF;
+
+    p_processed := 0;
+    p_skipped   := 0;
+
+    OPEN emp_cur(p_department);
+    LOOP
+        FETCH emp_cur INTO rec;
+        EXIT WHEN NOT FOUND;
+
+        BEGIN   -- one employee's problem must not stop the whole run
+            IF EXISTS (SELECT 1 FROM salary_transaction
+                       WHERE emp_id = rec.emp_id AND pay_month = v_month) THEN
+                RAISE NOTICE '% (%) is already paid for %, skipped',
+                             rec.emp_id, rec.emp_name, to_char(v_month, 'Mon YYYY');
+                p_skipped := p_skipped + 1;
+            ELSE
+                v_allow  := calc_allowances(rec.basic_pay);
+                v_deduct := calc_deductions(rec.basic_pay, rec.loan_emi);
+                v_net    := calc_net_salary(rec.basic_pay, v_allow, v_deduct);
+
+                INSERT INTO salary_transaction (emp_id, pay_month, basic_pay, allowances, deductions, net_salary)
+                VALUES (rec.emp_id, v_month, rec.basic_pay, v_allow, v_deduct, v_net);
+
+                p_processed := p_processed + 1;
+                RAISE NOTICE 'Paid % (%): net salary %', rec.emp_id, rec.emp_name, v_net;
+            END IF;
+        EXCEPTION
+            WHEN OTHERS THEN
+                RAISE WARNING 'Skipping % (%): %', rec.emp_id, rec.emp_name, SQLERRM;
+                p_skipped := p_skipped + 1;
+        END;
+    END LOOP;
+    CLOSE emp_cur;
+
+    RAISE NOTICE 'Payroll for % % finished: % processed, % skipped',
+                 p_department, to_char(v_month, 'Mon YYYY'), p_processed, p_skipped;
+END $$;
+CREATE PROCEDURE
+-- =====================================================================
+-- PART 5: Running the procedure with valid and invalid inputs
+-- =====================================================================
+-- Valid: Engineering for April 2026. E004 has a loan EMI larger than the
+-- salary, so calc_net_salary raises an error. The procedure catches it,
+-- prints a warning and carries on with the next employee. E009 is
+-- Inactive, so the cursor never fetches that employee at all.
+CALL process_monthly_payroll('Engineering', DATE '2026-04-01', 0, 0);
+psql:Unit_5/Unit_5_Q5_1.sql:235: NOTICE:  Paid E001 (Aarav Sharma): net salary 93100.00
+psql:Unit_5/Unit_5_Q5_1.sql:235: NOTICE:  Paid E002 (Diya Patel): net salary 64100.00
+psql:Unit_5/Unit_5_Q5_1.sql:235: NOTICE:  Paid E003 (Kabir Singh): net salary 42600.00
+psql:Unit_5/Unit_5_Q5_1.sql:235: WARNING:  Skipping E004 (Rohan Mehta): Deductions (95600.00) are more than the gross salary (60000.00)
+psql:Unit_5/Unit_5_Q5_1.sql:235: NOTICE:  Payroll for Engineering Apr 2026 finished: 3 processed, 1 skipped
+ p_processed | p_skipped 
+-------------+-----------
+           3 |         1
+(1 row)
+
+-- Running it again: nobody is paid twice
+CALL process_monthly_payroll('Engineering', DATE '2026-04-01', 0, 0);
+psql:Unit_5/Unit_5_Q5_1.sql:238: NOTICE:  E001 (Aarav Sharma) is already paid for Apr 2026, skipped
+psql:Unit_5/Unit_5_Q5_1.sql:238: NOTICE:  E002 (Diya Patel) is already paid for Apr 2026, skipped
+psql:Unit_5/Unit_5_Q5_1.sql:238: NOTICE:  E003 (Kabir Singh) is already paid for Apr 2026, skipped
+psql:Unit_5/Unit_5_Q5_1.sql:238: WARNING:  Skipping E004 (Rohan Mehta): Deductions (95600.00) are more than the gross salary (60000.00)
+psql:Unit_5/Unit_5_Q5_1.sql:238: NOTICE:  Payroll for Engineering Apr 2026 finished: 0 processed, 4 skipped
+ p_processed | p_skipped 
+-------------+-----------
+           0 |         4
+(1 row)
+
+-- Valid, with named parameters and a date in the middle of the month
+-- (it is converted to the first day of that month)
+CALL process_monthly_payroll(p_department => 'HR', p_month => DATE '2026-04-17',
+                             p_processed => 0, p_skipped => 0);
+psql:Unit_5/Unit_5_Q5_1.sql:243: NOTICE:  Paid E005 (Ananya Iyer): net salary 80400.00
+psql:Unit_5/Unit_5_Q5_1.sql:243: NOTICE:  Paid E006 (Ishita Roy): net salary 34700.00
+psql:Unit_5/Unit_5_Q5_1.sql:243: NOTICE:  Payroll for HR Apr 2026 finished: 2 processed, 0 skipped
+ p_processed | p_skipped 
+-------------+-----------
+           2 |         0
+(1 row)
+
+-- Valid: a different department and month
+CALL process_monthly_payroll('Sales', DATE '2026-05-01', 0, 0);
+psql:Unit_5/Unit_5_Q5_1.sql:246: NOTICE:  Paid E007 (Vikram Nair): net salary 74750.00
+psql:Unit_5/Unit_5_Q5_1.sql:246: NOTICE:  Paid E008 (Meera Joshi): net salary 34340.00
+psql:Unit_5/Unit_5_Q5_1.sql:246: NOTICE:  Payroll for Sales May 2026 finished: 2 processed, 0 skipped
+ p_processed | p_skipped 
+-------------+-----------
+           2 |         0
+(1 row)
+
+-- Invalid inputs: each one stops with a clear error and changes nothing
+CALL process_monthly_payroll('Marketing', DATE '2026-04-01', 0, 0);   -- unknown department
+psql:Unit_5/Unit_5_Q5_1.sql:249: ERROR:  No active employees found in department "Marketing"
+CONTEXT:  PL/pgSQL function process_monthly_payroll(text,date,integer,integer) line 26 at RAISE
+CALL process_monthly_payroll(NULL, DATE '2026-04-01', 0, 0);          -- missing department
+psql:Unit_5/Unit_5_Q5_1.sql:250: ERROR:  Department and month are both required
+CONTEXT:  PL/pgSQL function process_monthly_payroll(text,date,integer,integer) line 17 at RAISE
+CALL process_monthly_payroll('HR', DATE '2099-01-01', 0, 0);          -- future month
+psql:Unit_5/Unit_5_Q5_1.sql:251: ERROR:  Cannot process payroll for a future month (Jan 2099)
+CONTEXT:  PL/pgSQL function process_monthly_payroll(text,date,integer,integer) line 22 at RAISE
+-- Results
+SELECT st.emp_id, e.emp_name, e.department, st.pay_month,
+       st.basic_pay, st.allowances, st.deductions, st.net_salary
+FROM salary_transaction st JOIN employee e USING (emp_id)
+ORDER BY st.pay_month, st.emp_id;
+ emp_id |   emp_name   | department  | pay_month  | basic_pay | allowances | deductions | net_salary 
+--------+--------------+-------------+------------+-----------+------------+------------+------------
+ E001   | Aarav Sharma | Engineering | 2026-04-01 |  85000.00 |   27000.00 |   18900.00 |   93100.00
+ E002   | Diya Patel   | Engineering | 2026-04-01 |  60000.00 |   19500.00 |   15400.00 |   64100.00
+ E003   | Kabir Singh  | Engineering | 2026-04-01 |  35000.00 |   12000.00 |    4400.00 |   42600.00
+ E005   | Ananya Iyer  | HR          | 2026-04-01 |  70000.00 |   22500.00 |   12100.00 |   80400.00
+ E006   | Ishita Roy   | HR          | 2026-04-01 |  30000.00 |   10500.00 |    5800.00 |   34700.00
+ E007   | Vikram Nair  | Sales       | 2026-05-01 |  65000.00 |   21000.00 |   11250.00 |   74750.00
+ E008   | Meera Joshi  | Sales       | 2026-05-01 |  28000.00 |    9900.00 |    3560.00 |   34340.00
+(7 rows)
+
+SELECT e.department, st.pay_month, COUNT(*) AS employees_paid,
+       SUM(st.net_salary) AS total_net_salary
+FROM salary_transaction st JOIN employee e USING (emp_id)
+GROUP BY e.department, st.pay_month
+ORDER BY st.pay_month, e.department;
+ department  | pay_month  | employees_paid | total_net_salary 
+-------------+------------+----------------+------------------
+ Engineering | 2026-04-01 |              3 |        199800.00
+ HR          | 2026-04-01 |              2 |        115100.00
+ Sales       | 2026-05-01 |              2 |        109090.00
+(3 rows)
+
+-- Hand check for E001 (basic 85000, no loan):
+--   allowances = 17000 + 8500 + 1500 = 27000
+--   deductions = 10200 (PF) + 8500 (10% tax) + 200 = 18900
+--   net        = 85000 + 27000 - 18900 = 93100
+SELECT emp_id, net_salary, net_salary = 93100 AS matches_hand_calculation
+FROM salary_transaction WHERE emp_id = 'E001';
+ emp_id | net_salary | matches_hand_calculation 
+--------+------------+--------------------------
+ E001   |   93100.00 | t
+(1 row)
+
+-- =====================================================================
+-- PART 6: A cursor used directly in SQL (declare, fetch, close)
+-- A cursor reads a result set a few rows at a time.
+-- =====================================================================
+BEGIN;
+BEGIN
+DECLARE top_pay CURSOR FOR
+    SELECT emp_id, net_salary FROM salary_transaction ORDER BY net_salary DESC;
+DECLARE CURSOR
+FETCH 3 FROM top_pay;          -- first three rows
+ emp_id | net_salary 
+--------+------------
+ E001   |   93100.00
+ E005   |   80400.00
+ E007   |   74750.00
+(3 rows)
+
+FETCH 2 FROM top_pay;          -- the next two rows
+ emp_id | net_salary 
+--------+------------
+ E002   |   64100.00
+ E003   |   42600.00
+(2 rows)
+
+CLOSE top_pay;
+CLOSE CURSOR
+COMMIT;
+COMMIT
