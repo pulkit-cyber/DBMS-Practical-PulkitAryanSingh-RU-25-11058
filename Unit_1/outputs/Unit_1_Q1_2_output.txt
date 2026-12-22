@@ -1,0 +1,469 @@
+-- =====================================================================
+-- Name         : Pulkit Aryan Singh
+-- Roll Number  : RU-25-11058
+-- Unit Number  : 1
+-- Question No. : 1.2
+-- Practical    : Relational Database Design for a Clinic
+-- Platform     : PostgreSQL 16
+-- =====================================================================
+-- This script is safe to re-run. All objects live in the schema "clinic".
+SET client_min_messages = warning;
+SET
+DROP SCHEMA IF EXISTS clinic CASCADE;
+DROP SCHEMA
+CREATE SCHEMA clinic;
+CREATE SCHEMA
+SET search_path TO clinic;
+SET
+SET client_min_messages = notice;
+SET
+-- ---------------------------------------------------------------------
+-- STEP 1: Entities, attributes and data types (the design)
+-- ---------------------------------------------------------------------
+-- PATIENT      patient_id INT (PK), full_name VARCHAR(80), date_of_birth DATE,
+--              gender CHAR(1), phone VARCHAR(15), address VARCHAR(150),
+--              registered_on DATE
+-- DOCTOR       doctor_id INT (PK), full_name VARCHAR(80),
+--              specialization VARCHAR(50), phone VARCHAR(15),
+--              consultation_fee NUMERIC(8,2)
+-- APPOINTMENT  appointment_id INT (PK), patient_id (FK), doctor_id (FK),
+--              appointment_time TIMESTAMP, reason VARCHAR(120), status VARCHAR(12)
+-- PRESCRIPTION prescription_id INT (PK), appointment_id (FK),
+--              medicine_name VARCHAR(80), dosage VARCHAR(40), duration_days SMALLINT
+-- BILLING      bill_id INT (PK), appointment_id (FK, unique),
+--              consultation_charge NUMERIC(8,2), medicine_charge NUMERIC(8,2),
+--              total_amount NUMERIC(10,2) (calculated), payment_status VARCHAR(10),
+--              paid_on DATE
+--
+-- Relationships:
+--   PATIENT 1 --- N APPOINTMENT N --- 1 DOCTOR
+--   APPOINTMENT 1 --- N PRESCRIPTION
+--   APPOINTMENT 1 --- 1 BILLING
+-- ---------------------------------------------------------------------
+-- STEP 2: Database schema (table definitions)
+-- ---------------------------------------------------------------------
+CREATE TABLE patient (
+    patient_id     INT          PRIMARY KEY,
+    full_name      VARCHAR(80)  NOT NULL,
+    date_of_birth  DATE         NOT NULL,
+    gender         CHAR(1)      NOT NULL CHECK (gender IN ('M', 'F', 'O')),
+    phone          VARCHAR(15)  NOT NULL UNIQUE,
+    address        VARCHAR(150),
+    registered_on  DATE         NOT NULL
+);
+CREATE TABLE
+CREATE TABLE doctor (
+    doctor_id         INT           PRIMARY KEY,
+    full_name         VARCHAR(80)   NOT NULL,
+    specialization    VARCHAR(50)   NOT NULL,
+    phone             VARCHAR(15)   NOT NULL UNIQUE,
+    consultation_fee  NUMERIC(8,2)  NOT NULL CHECK (consultation_fee > 0)
+);
+CREATE TABLE
+CREATE TABLE appointment (
+    appointment_id    INT          PRIMARY KEY,
+    patient_id        INT          NOT NULL REFERENCES patient(patient_id),
+    doctor_id         INT          NOT NULL REFERENCES doctor(doctor_id),
+    appointment_time  TIMESTAMP    NOT NULL,
+    reason            VARCHAR(120),
+    status            VARCHAR(12)  NOT NULL DEFAULT 'Scheduled'
+                      CHECK (status IN ('Scheduled', 'Completed', 'Cancelled')),
+    UNIQUE (doctor_id, appointment_time)      -- a doctor cannot be double-booked
+);
+CREATE TABLE
+CREATE TABLE prescription (
+    prescription_id  INT          PRIMARY KEY,
+    appointment_id   INT          NOT NULL REFERENCES appointment(appointment_id),
+    medicine_name    VARCHAR(80)  NOT NULL,
+    dosage           VARCHAR(40)  NOT NULL,
+    duration_days    SMALLINT     NOT NULL CHECK (duration_days > 0)
+);
+CREATE TABLE
+CREATE TABLE billing (
+    bill_id              INT           PRIMARY KEY,
+    appointment_id       INT           NOT NULL UNIQUE REFERENCES appointment(appointment_id),
+    consultation_charge  NUMERIC(8,2)  NOT NULL CHECK (consultation_charge >= 0),
+    medicine_charge      NUMERIC(8,2)  NOT NULL DEFAULT 0 CHECK (medicine_charge >= 0),
+    total_amount         NUMERIC(10,2) GENERATED ALWAYS AS (consultation_charge + medicine_charge) STORED,
+    payment_status       VARCHAR(10)   NOT NULL DEFAULT 'Pending'
+                         CHECK (payment_status IN ('Pending', 'Paid')),
+    paid_on              DATE,
+    CHECK ((payment_status = 'Paid') = (paid_on IS NOT NULL))
+);
+CREATE TABLE
+-- ---------------------------------------------------------------------
+-- STEP 3: Data dictionary (descriptions are stored inside the database)
+-- ---------------------------------------------------------------------
+COMMENT ON TABLE patient      IS 'One row per registered patient';
+COMMENT
+COMMENT ON TABLE doctor       IS 'One row per doctor working in the clinic';
+COMMENT
+COMMENT ON TABLE appointment  IS 'A visit booked by a patient with a doctor';
+COMMENT
+COMMENT ON TABLE prescription IS 'Medicines prescribed during an appointment';
+COMMENT
+COMMENT ON TABLE billing      IS 'Bill raised for an appointment';
+COMMENT
+COMMENT ON COLUMN patient.patient_id     IS 'Unique patient number';
+COMMENT
+COMMENT ON COLUMN patient.full_name      IS 'Full name of the patient';
+COMMENT
+COMMENT ON COLUMN patient.date_of_birth  IS 'Used to calculate age';
+COMMENT
+COMMENT ON COLUMN patient.gender         IS 'M, F or O';
+COMMENT
+COMMENT ON COLUMN patient.phone          IS 'Contact number, unique';
+COMMENT
+COMMENT ON COLUMN patient.address        IS 'Residential address';
+COMMENT
+COMMENT ON COLUMN patient.registered_on  IS 'Date of first registration';
+COMMENT
+COMMENT ON COLUMN doctor.doctor_id         IS 'Unique doctor number';
+COMMENT
+COMMENT ON COLUMN doctor.full_name         IS 'Full name of the doctor';
+COMMENT
+COMMENT ON COLUMN doctor.specialization    IS 'Medical speciality';
+COMMENT
+COMMENT ON COLUMN doctor.phone             IS 'Contact number, unique';
+COMMENT
+COMMENT ON COLUMN doctor.consultation_fee  IS 'Fee per consultation in rupees';
+COMMENT
+COMMENT ON COLUMN appointment.appointment_id    IS 'Unique appointment number';
+COMMENT
+COMMENT ON COLUMN appointment.patient_id        IS 'Patient who booked';
+COMMENT
+COMMENT ON COLUMN appointment.doctor_id         IS 'Doctor consulted';
+COMMENT
+COMMENT ON COLUMN appointment.appointment_time  IS 'Date and time of the visit';
+COMMENT
+COMMENT ON COLUMN appointment.reason            IS 'Reason for the visit';
+COMMENT
+COMMENT ON COLUMN appointment.status            IS 'Scheduled, Completed or Cancelled';
+COMMENT
+COMMENT ON COLUMN prescription.prescription_id  IS 'Unique prescription line number';
+COMMENT
+COMMENT ON COLUMN prescription.appointment_id   IS 'Appointment it belongs to';
+COMMENT
+COMMENT ON COLUMN prescription.medicine_name    IS 'Name of the medicine';
+COMMENT
+COMMENT ON COLUMN prescription.dosage           IS 'How the medicine is taken';
+COMMENT
+COMMENT ON COLUMN prescription.duration_days    IS 'Number of days to take it';
+COMMENT
+COMMENT ON COLUMN billing.bill_id              IS 'Unique bill number';
+COMMENT
+COMMENT ON COLUMN billing.appointment_id       IS 'Appointment billed (one bill each)';
+COMMENT
+COMMENT ON COLUMN billing.consultation_charge  IS 'Doctor fee charged';
+COMMENT
+COMMENT ON COLUMN billing.medicine_charge      IS 'Cost of medicines';
+COMMENT
+COMMENT ON COLUMN billing.total_amount         IS 'Consultation + medicine (calculated)';
+COMMENT
+COMMENT ON COLUMN billing.payment_status       IS 'Pending or Paid';
+COMMENT
+COMMENT ON COLUMN billing.paid_on              IS 'Date of payment, empty if pending';
+COMMENT
+-- The data dictionary, produced from the system catalog
+SELECT cls.relname                                  AS table_name,
+       a.attnum                                     AS pos,
+       a.attname                                    AS column_name,
+       format_type(a.atttypid, a.atttypmod)         AS data_type,
+       CASE WHEN a.attnotnull THEN 'NOT NULL' ELSE 'NULL' END AS nullable,
+       CASE
+           WHEN EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = cls.oid
+                        AND c.contype = 'p' AND a.attnum = ANY (c.conkey)) THEN 'PK'
+           WHEN EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = cls.oid
+                        AND c.contype = 'f' AND a.attnum = ANY (c.conkey)) THEN 'FK'
+           WHEN EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = cls.oid
+                        AND c.contype = 'u' AND c.conkey = ARRAY[a.attnum]) THEN 'UNIQUE'
+           ELSE ''
+       END                                          AS key,
+       col_description(cls.oid, a.attnum)           AS description
+FROM pg_class cls
+JOIN pg_namespace n ON n.oid = cls.relnamespace
+JOIN pg_attribute a ON a.attrelid = cls.oid AND a.attnum > 0 AND NOT a.attisdropped
+WHERE n.nspname = 'clinic' AND cls.relkind = 'r'
+ORDER BY cls.relname, a.attnum;
+  table_name  | pos |     column_name     |          data_type          | nullable |  key   |             description              
+--------------+-----+---------------------+-----------------------------+----------+--------+--------------------------------------
+ appointment  |   1 | appointment_id      | integer                     | NOT NULL | PK     | Unique appointment number
+ appointment  |   2 | patient_id          | integer                     | NOT NULL | FK     | Patient who booked
+ appointment  |   3 | doctor_id           | integer                     | NOT NULL | FK     | Doctor consulted
+ appointment  |   4 | appointment_time    | timestamp without time zone | NOT NULL |        | Date and time of the visit
+ appointment  |   5 | reason              | character varying(120)      | NULL     |        | Reason for the visit
+ appointment  |   6 | status              | character varying(12)       | NOT NULL |        | Scheduled, Completed or Cancelled
+ billing      |   1 | bill_id             | integer                     | NOT NULL | PK     | Unique bill number
+ billing      |   2 | appointment_id      | integer                     | NOT NULL | FK     | Appointment billed (one bill each)
+ billing      |   3 | consultation_charge | numeric(8,2)                | NOT NULL |        | Doctor fee charged
+ billing      |   4 | medicine_charge     | numeric(8,2)                | NOT NULL |        | Cost of medicines
+ billing      |   5 | total_amount        | numeric(10,2)               | NULL     |        | Consultation + medicine (calculated)
+ billing      |   6 | payment_status      | character varying(10)       | NOT NULL |        | Pending or Paid
+ billing      |   7 | paid_on             | date                        | NULL     |        | Date of payment, empty if pending
+ doctor       |   1 | doctor_id           | integer                     | NOT NULL | PK     | Unique doctor number
+ doctor       |   2 | full_name           | character varying(80)       | NOT NULL |        | Full name of the doctor
+ doctor       |   3 | specialization      | character varying(50)       | NOT NULL |        | Medical speciality
+ doctor       |   4 | phone               | character varying(15)       | NOT NULL | UNIQUE | Contact number, unique
+ doctor       |   5 | consultation_fee    | numeric(8,2)                | NOT NULL |        | Fee per consultation in rupees
+ patient      |   1 | patient_id          | integer                     | NOT NULL | PK     | Unique patient number
+ patient      |   2 | full_name           | character varying(80)       | NOT NULL |        | Full name of the patient
+ patient      |   3 | date_of_birth       | date                        | NOT NULL |        | Used to calculate age
+ patient      |   4 | gender              | character(1)                | NOT NULL |        | M, F or O
+ patient      |   5 | phone               | character varying(15)       | NOT NULL | UNIQUE | Contact number, unique
+ patient      |   6 | address             | character varying(150)      | NULL     |        | Residential address
+ patient      |   7 | registered_on       | date                        | NOT NULL |        | Date of first registration
+ prescription |   1 | prescription_id     | integer                     | NOT NULL | PK     | Unique prescription line number
+ prescription |   2 | appointment_id      | integer                     | NOT NULL | FK     | Appointment it belongs to
+ prescription |   3 | medicine_name       | character varying(80)       | NOT NULL |        | Name of the medicine
+ prescription |   4 | dosage              | character varying(40)       | NOT NULL |        | How the medicine is taken
+ prescription |   5 | duration_days       | smallint                    | NOT NULL |        | Number of days to take it
+(30 rows)
+
+-- Constraints that protect the data
+SELECT conrelid::regclass AS table_name,
+       conname            AS constraint_name,
+       CASE contype WHEN 'p' THEN 'PRIMARY KEY' WHEN 'f' THEN 'FOREIGN KEY'
+                    WHEN 'u' THEN 'UNIQUE'      WHEN 'c' THEN 'CHECK' END AS type,
+       pg_get_constraintdef(oid) AS definition
+FROM pg_constraint
+WHERE connamespace = 'clinic'::regnamespace
+ORDER BY conrelid::regclass::text, contype, conname;
+  table_name  |              constraint_name               |    type     |                                                                    definition                                                                    
+--------------+--------------------------------------------+-------------+--------------------------------------------------------------------------------------------------------------------------------------------------
+ appointment  | appointment_status_check                   | CHECK       | CHECK (((status)::text = ANY ((ARRAY['Scheduled'::character varying, 'Completed'::character varying, 'Cancelled'::character varying])::text[])))
+ appointment  | appointment_doctor_id_fkey                 | FOREIGN KEY | FOREIGN KEY (doctor_id) REFERENCES doctor(doctor_id)
+ appointment  | appointment_patient_id_fkey                | FOREIGN KEY | FOREIGN KEY (patient_id) REFERENCES patient(patient_id)
+ appointment  | appointment_pkey                           | PRIMARY KEY | PRIMARY KEY (appointment_id)
+ appointment  | appointment_doctor_id_appointment_time_key | UNIQUE      | UNIQUE (doctor_id, appointment_time)
+ billing      | billing_check                              | CHECK       | CHECK ((((payment_status)::text = 'Paid'::text) = (paid_on IS NOT NULL)))
+ billing      | billing_consultation_charge_check          | CHECK       | CHECK ((consultation_charge >= (0)::numeric))
+ billing      | billing_medicine_charge_check              | CHECK       | CHECK ((medicine_charge >= (0)::numeric))
+ billing      | billing_payment_status_check               | CHECK       | CHECK (((payment_status)::text = ANY ((ARRAY['Pending'::character varying, 'Paid'::character varying])::text[])))
+ billing      | billing_appointment_id_fkey                | FOREIGN KEY | FOREIGN KEY (appointment_id) REFERENCES appointment(appointment_id)
+ billing      | billing_pkey                               | PRIMARY KEY | PRIMARY KEY (bill_id)
+ billing      | billing_appointment_id_key                 | UNIQUE      | UNIQUE (appointment_id)
+ doctor       | doctor_consultation_fee_check              | CHECK       | CHECK ((consultation_fee > (0)::numeric))
+ doctor       | doctor_pkey                                | PRIMARY KEY | PRIMARY KEY (doctor_id)
+ doctor       | doctor_phone_key                           | UNIQUE      | UNIQUE (phone)
+ patient      | patient_gender_check                       | CHECK       | CHECK ((gender = ANY (ARRAY['M'::bpchar, 'F'::bpchar, 'O'::bpchar])))
+ patient      | patient_pkey                               | PRIMARY KEY | PRIMARY KEY (patient_id)
+ patient      | patient_phone_key                          | UNIQUE      | UNIQUE (phone)
+ prescription | prescription_duration_days_check           | CHECK       | CHECK ((duration_days > 0))
+ prescription | prescription_appointment_id_fkey           | FOREIGN KEY | FOREIGN KEY (appointment_id) REFERENCES appointment(appointment_id)
+ prescription | prescription_pkey                          | PRIMARY KEY | PRIMARY KEY (prescription_id)
+(21 rows)
+
+-- ---------------------------------------------------------------------
+-- STEP 4: Sample records (the database INSTANCE)
+-- ---------------------------------------------------------------------
+INSERT INTO patient VALUES
+ (1, 'Aarav Sharma', '1990-04-12', 'M', '9810011111', 'Rohini, Delhi',        '2026-01-05'),
+ (2, 'Diya Patel',   '1985-09-30', 'F', '9820022222', 'Andheri, Mumbai',      '2026-01-12'),
+ (3, 'Kabir Singh',  '2001-02-18', 'M', '9830033333', 'Salt Lake, Kolkata',   '2026-02-03'),
+ (4, 'Ananya Iyer',  '1978-11-25', 'F', '9840044444', 'T Nagar, Chennai',     '2026-02-14'),
+ (5, 'Rohan Mehta',  '2015-07-08', 'M', '9850055555', 'Kothrud, Pune',        '2026-03-01'),
+ (6, 'Meera Joshi',  '1995-12-03', 'F', '9860066666', 'Malviya Nagar, Jaipur','2026-03-09');
+INSERT 0 6
+INSERT INTO doctor VALUES
+ (1, 'Dr. Sunil Rao',    'General Physician', '9811100001',  500.00),
+ (2, 'Dr. Kavita Menon', 'Pediatrician',      '9811100002',  700.00),
+ (3, 'Dr. Arjun Bhatt',  'Cardiologist',      '9811100003', 1200.00);
+INSERT 0 3
+INSERT INTO appointment VALUES
+ (1, 1, 1, '2026-03-02 10:00', 'Fever and cough',  'Completed'),
+ (2, 2, 3, '2026-03-02 11:30', 'Chest discomfort', 'Completed'),
+ (3, 5, 2, '2026-03-03 09:30', 'Vaccination',      'Completed'),
+ (4, 3, 1, '2026-03-04 16:00', 'Back pain',        'Completed'),
+ (5, 4, 3, '2026-03-05 10:30', 'BP check-up',      'Cancelled'),
+ (6, 6, 1, '2026-03-06 12:00', 'Skin allergy',     'Scheduled'),
+ (7, 1, 3, '2026-03-10 15:00', 'Follow-up',        'Scheduled');
+INSERT 0 7
+INSERT INTO prescription VALUES
+ (1, 1, 'Paracetamol 500 mg',  '1 tablet, 3 times a day',          5),
+ (2, 1, 'Cough syrup',         '10 ml, twice a day',               5),
+ (3, 2, 'Aspirin 75 mg',       '1 tablet daily',                  30),
+ (4, 2, 'Atorvastatin 10 mg',  '1 tablet at night',               30),
+ (5, 3, 'Vitamin D drops',     '5 drops daily',                   14),
+ (6, 4, 'Ibuprofen 400 mg',    '1 tablet after food, twice a day', 5);
+INSERT 0 6
+INSERT INTO billing (bill_id, appointment_id, consultation_charge, medicine_charge, payment_status, paid_on) VALUES
+ (1, 1,  500.00, 120.00, 'Paid',    '2026-03-02'),
+ (2, 2, 1200.00, 450.00, 'Paid',    '2026-03-02'),
+ (3, 3,  700.00, 200.00, 'Paid',    '2026-03-03'),
+ (4, 4,  500.00,  60.00, 'Pending', NULL);
+INSERT 0 4
+SELECT * FROM patient      ORDER BY patient_id;
+ patient_id |  full_name   | date_of_birth | gender |   phone    |        address        | registered_on 
+------------+--------------+---------------+--------+------------+-----------------------+---------------
+          1 | Aarav Sharma | 1990-04-12    | M      | 9810011111 | Rohini, Delhi         | 2026-01-05
+          2 | Diya Patel   | 1985-09-30    | F      | 9820022222 | Andheri, Mumbai       | 2026-01-12
+          3 | Kabir Singh  | 2001-02-18    | M      | 9830033333 | Salt Lake, Kolkata    | 2026-02-03
+          4 | Ananya Iyer  | 1978-11-25    | F      | 9840044444 | T Nagar, Chennai      | 2026-02-14
+          5 | Rohan Mehta  | 2015-07-08    | M      | 9850055555 | Kothrud, Pune         | 2026-03-01
+          6 | Meera Joshi  | 1995-12-03    | F      | 9860066666 | Malviya Nagar, Jaipur | 2026-03-09
+(6 rows)
+
+SELECT * FROM doctor       ORDER BY doctor_id;
+ doctor_id |    full_name     |  specialization   |   phone    | consultation_fee 
+-----------+------------------+-------------------+------------+------------------
+         1 | Dr. Sunil Rao    | General Physician | 9811100001 |           500.00
+         2 | Dr. Kavita Menon | Pediatrician      | 9811100002 |           700.00
+         3 | Dr. Arjun Bhatt  | Cardiologist      | 9811100003 |          1200.00
+(3 rows)
+
+SELECT * FROM appointment  ORDER BY appointment_id;
+ appointment_id | patient_id | doctor_id |  appointment_time   |      reason      |  status   
+----------------+------------+-----------+---------------------+------------------+-----------
+              1 |          1 |         1 | 2026-03-02 10:00:00 | Fever and cough  | Completed
+              2 |          2 |         3 | 2026-03-02 11:30:00 | Chest discomfort | Completed
+              3 |          5 |         2 | 2026-03-03 09:30:00 | Vaccination      | Completed
+              4 |          3 |         1 | 2026-03-04 16:00:00 | Back pain        | Completed
+              5 |          4 |         3 | 2026-03-05 10:30:00 | BP check-up      | Cancelled
+              6 |          6 |         1 | 2026-03-06 12:00:00 | Skin allergy     | Scheduled
+              7 |          1 |         3 | 2026-03-10 15:00:00 | Follow-up        | Scheduled
+(7 rows)
+
+SELECT * FROM prescription ORDER BY prescription_id;
+ prescription_id | appointment_id |   medicine_name    |              dosage              | duration_days 
+-----------------+----------------+--------------------+----------------------------------+---------------
+               1 |              1 | Paracetamol 500 mg | 1 tablet, 3 times a day          |             5
+               2 |              1 | Cough syrup        | 10 ml, twice a day               |             5
+               3 |              2 | Aspirin 75 mg      | 1 tablet daily                   |            30
+               4 |              2 | Atorvastatin 10 mg | 1 tablet at night                |            30
+               5 |              3 | Vitamin D drops    | 5 drops daily                    |            14
+               6 |              4 | Ibuprofen 400 mg   | 1 tablet after food, twice a day |             5
+(6 rows)
+
+SELECT * FROM billing      ORDER BY bill_id;
+ bill_id | appointment_id | consultation_charge | medicine_charge | total_amount | payment_status |  paid_on   
+---------+----------------+---------------------+-----------------+--------------+----------------+------------
+       1 |              1 |              500.00 |          120.00 |       620.00 | Paid           | 2026-03-02
+       2 |              2 |             1200.00 |          450.00 |      1650.00 | Paid           | 2026-03-02
+       3 |              3 |              700.00 |          200.00 |       900.00 | Paid           | 2026-03-03
+       4 |              4 |              500.00 |           60.00 |       560.00 | Pending        | 
+(4 rows)
+
+-- ---------------------------------------------------------------------
+-- STEP 5: Schema versus instance
+-- ---------------------------------------------------------------------
+-- SCHEMA   = the structure (table names, columns, types, constraints).
+--            It is designed once and changes rarely.
+-- INSTANCE = the data stored at one moment. It changes with every
+--            INSERT, UPDATE and DELETE.
+-- The fingerprint below is a hash of the whole structure. It stays the
+-- same while the rows change, which shows they are different things.
+SELECT 'before' AS moment,
+       (SELECT COUNT(*) FROM patient) AS patient_rows,
+       (SELECT COUNT(*) FROM appointment) AS appointment_rows,
+       (SELECT md5(string_agg(table_name || '.' || column_name || ':' || data_type, ',' ORDER BY table_name, ordinal_position))
+          FROM information_schema.columns WHERE table_schema = 'clinic') AS schema_fingerprint;
+ moment | patient_rows | appointment_rows |        schema_fingerprint        
+--------+--------------+------------------+----------------------------------
+ before |            6 |                7 | 695d1b7392cb5f23c92cd5806fcec55e
+(1 row)
+
+INSERT INTO patient VALUES (7, 'Vikram Nair', '1988-06-21', 'M', '9870077777', 'Marine Drive, Kochi', '2026-03-12');
+INSERT 0 1
+INSERT INTO appointment VALUES (8, 7, 2, '2026-03-12 14:00', 'Child health check', 'Scheduled');
+INSERT 0 1
+UPDATE appointment SET status = 'Completed' WHERE appointment_id = 6;
+UPDATE 1
+SELECT 'after' AS moment,
+       (SELECT COUNT(*) FROM patient) AS patient_rows,
+       (SELECT COUNT(*) FROM appointment) AS appointment_rows,
+       (SELECT md5(string_agg(table_name || '.' || column_name || ':' || data_type, ',' ORDER BY table_name, ordinal_position))
+          FROM information_schema.columns WHERE table_schema = 'clinic') AS schema_fingerprint;
+ moment | patient_rows | appointment_rows |        schema_fingerprint        
+--------+--------------+------------------+----------------------------------
+ after  |            7 |                8 | 695d1b7392cb5f23c92cd5806fcec55e
+(1 row)
+
+-- Rows changed (instance), fingerprint is identical (schema).
+-- ---------------------------------------------------------------------
+-- STEP 6: Why a DBMS is better than independent files
+-- ---------------------------------------------------------------------
+-- A file-based clinic would keep one flat file of appointments, with
+-- patient and doctor details copied into every record.
+CREATE TABLE appointment_file AS
+SELECT a.appointment_id, p.full_name AS patient_name, p.phone AS patient_phone,
+       d.full_name AS doctor_name, d.consultation_fee, a.appointment_time
+FROM appointment a
+JOIN patient p ON p.patient_id = a.patient_id
+JOIN doctor  d ON d.doctor_id  = a.doctor_id;
+SELECT 8
+-- (a) REDUNDANCY: the same details are stored again and again
+SELECT doctor_name, consultation_fee, COUNT(*) AS copies_of_this_doctor_in_file
+FROM appointment_file
+GROUP BY doctor_name, consultation_fee
+ORDER BY copies_of_this_doctor_in_file DESC, doctor_name;
+   doctor_name    | consultation_fee | copies_of_this_doctor_in_file 
+------------------+------------------+-------------------------------
+ Dr. Arjun Bhatt  |          1200.00 |                             3
+ Dr. Sunil Rao    |           500.00 |                             3
+ Dr. Kavita Menon |           700.00 |                             2
+(3 rows)
+
+-- In the DBMS each doctor is stored once in the DOCTOR table.
+-- (b) CONSISTENCY: a fee change is typed into only one copy by mistake
+UPDATE appointment_file SET consultation_fee = 600
+WHERE appointment_id = (SELECT MIN(appointment_id) FROM appointment_file WHERE doctor_name = 'Dr. Sunil Rao');
+UPDATE 1
+SELECT doctor_name, COUNT(DISTINCT consultation_fee) AS different_fees_for_same_doctor
+FROM appointment_file
+GROUP BY doctor_name
+HAVING COUNT(DISTINCT consultation_fee) > 1;
+  doctor_name  | different_fees_for_same_doctor 
+---------------+--------------------------------
+ Dr. Sunil Rao |                              2
+(1 row)
+
+-- The file now disagrees with itself. In the DBMS one UPDATE fixes everything:
+UPDATE doctor SET consultation_fee = 600 WHERE doctor_id = 1;
+UPDATE 1
+SELECT a.appointment_id, d.full_name, d.consultation_fee
+FROM appointment a JOIN doctor d USING (doctor_id)
+WHERE d.doctor_id = 1 ORDER BY a.appointment_id;
+ appointment_id |   full_name   | consultation_fee 
+----------------+---------------+------------------
+              1 | Dr. Sunil Rao |           600.00
+              4 | Dr. Sunil Rao |           600.00
+              6 | Dr. Sunil Rao |           600.00
+(3 rows)
+
+-- (c) CONCURRENT ACCESS: two receptionists book the same doctor at the
+-- same time. The UNIQUE (doctor_id, appointment_time) rule is checked by
+-- the DBMS for all users together, so the second booking is rejected.
+INSERT INTO appointment VALUES (9, 2, 1, '2026-03-06 12:00', 'Duplicate booking attempt', 'Scheduled');
+psql:Unit_1/Unit_1_Q1_2.sql:276: ERROR:  duplicate key value violates unique constraint "appointment_doctor_id_appointment_time_key"
+DETAIL:  Key (doctor_id, appointment_time)=(1, 2026-03-06 12:00:00) already exists.
+-- (PostgreSQL also uses MVCC, so readers never block writers.)
+-- (d) RECOVERY: a mistake or crash in the middle of work is undone
+BEGIN;
+BEGIN
+DELETE FROM billing;
+DELETE 4
+SELECT COUNT(*) AS bills_inside_transaction FROM billing;
+ bills_inside_transaction 
+--------------------------
+                        0
+(1 row)
+
+ROLLBACK;
+ROLLBACK
+SELECT COUNT(*) AS bills_after_rollback FROM billing;
+ bills_after_rollback 
+----------------------
+                    4
+(1 row)
+
+-- After a crash PostgreSQL replays its write-ahead log (WAL), and a
+-- pg_dump backup can restore the whole database.
+DROP TABLE appointment_file;
+DROP TABLE
+-- ---------------------------------------------------------------------
+-- SUMMARY
+-- ---------------------------------------------------------------------
+-- Redundancy        : each fact is stored once (normalised tables)
+-- Consistency       : constraints and one-place updates keep data correct
+-- Concurrent access : locking/MVCC and UNIQUE rules protect simultaneous users
+-- Recovery          : transactions, WAL and backups restore the data
